@@ -1,0 +1,40 @@
+name: RepoLens AI
+on:
+  push:
+    branches: ['**']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: repolens-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  readme:
+    if: github.ref_name == github.event.repository.default_branch && github.event.deleted != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Check for source code
+        id: sources
+        shell: python
+        run: |
+          import os, subprocess
+          from pathlib import Path
+          extensions = set('.py .js .jsx .ts .tsx .html .css .cs .csproj .cshtml .razor .sql .kt .swift .c .cpp .h .rb .java .go .rs .php .vue'.split())
+          names = subprocess.check_output(['git', 'ls-files', '-z']).decode('utf-8', 'replace').split('\0')
+          def eligible(p):
+              return (p.suffix.lower() in extensions and not any(x.startswith('.') for x in p.parts)
+                      and p.is_file() and not p.is_symlink() and p.stat().st_size <= 150000)
+          found = any(eligible(Path(n)) for n in names if n)
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as f:
+              print('found=' + str(found).lower(), file=f)
+          if not found:
+              with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as f:
+                  print('Uygun kaynak kod yok. Gemini çağrılmadı, README değiştirilmedi.', file=f)
+      - if: steps.sources.outputs.found == 'true'
+        uses: zekaibayram6-jpg/RepoLens-AI@9a3cbfb6111078c2300151364d0a84c8a8162fe1
+        with:
+          gemini-api-key: ${{ secrets.GEMINI_API_KEY }}
